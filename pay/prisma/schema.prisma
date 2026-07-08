@@ -1,0 +1,256 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id           String      @id @default(cuid())
+  email        String      @unique
+  passwordHash String
+  createdAt    DateTime    @default(now())
+  workspaces   Workspace[]
+}
+
+model Workspace {
+  id                   String           @id @default(cuid())
+  name                 String
+  userId               String
+  user                 User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  network              String           @default("testnet")
+  maxDailyUsdc         String?
+  maxSingleTxUsdc      String?
+  approvalThresholdUsdc String?
+  requireJustification Boolean          @default(false)
+  recipientAllowlist   Json?
+  createdAt            DateTime         @default(now())
+  walletSets           WalletSet[]
+  apiKeys              ApiKey[]
+  ledgerEntries        LedgerEntry[]
+  agents               Agent[]
+  merchants            Merchant[]
+  gasPools             GasPool[]
+  payments             Payment[]
+  webhooks             Webhook[]
+  auditLogs            AuditLog[]
+  checkoutSessions     CheckoutSession[]
+  wrappedApiProviders  WrappedApiProvider[]
+  customEndpoints      CustomEndpoint[]
+  sdkEvents            SdkEvent[]
+}
+
+model WalletSet {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  wallets     Wallet[]
+}
+
+model Wallet {
+  id          String    @id @default(cuid())
+  walletSetId String
+  set         WalletSet @relation(fields: [walletSetId], references: [id], onDelete: Cascade)
+  address     String
+  vaultBlob   String
+  createdAt   DateTime  @default(now())
+}
+
+model ApiKey {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  keyHash     String    @unique
+  prefix      String
+  createdAt   DateTime  @default(now())
+  gasPool     GasPool?
+}
+
+model LedgerEntry {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  walletId    String
+  recipient   String
+  amount      String
+  purpose     String?
+  status      String
+  txHash      String?
+  createdAt   DateTime  @default(now())
+}
+
+model Agent {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name            String
+  algoAddress     String
+  dailyLimitCents Int       @default(10000)
+  dailySpentCents Int       @default(0)
+  status          String    @default("active")
+  poolId          String?
+  pool            GasPool?  @relation(fields: [poolId], references: [id])
+  lastResetAt     DateTime  @default(now())
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  payments        Payment[]
+}
+
+model Merchant {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  algoAddress String
+  merchantRef String    @unique @default(cuid())
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model GasPool {
+  id                 String    @id @default(cuid())
+  workspaceId        String
+  workspace          Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  apiKeyId           String?   @unique
+  apiKey             ApiKey?   @relation(fields: [apiKeyId], references: [id])
+  balanceUsdc        String    @default("0")
+  dailyCapCents      Int       @default(0)
+  alertThresholdUsdc String    @default("0")
+  status             String    @default("empty")
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  agents             Agent[]
+  payments           Payment[]
+}
+
+model Payment {
+  id             String    @id @default(cuid())
+  invoiceId      String    @unique
+  workspaceId    String
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  agentId        String
+  agent          Agent     @relation(fields: [agentId], references: [id])
+  poolId         String
+  pool           GasPool   @relation(fields: [poolId], references: [id])
+  merchantId     String?
+  status         String    @default("pending")
+  amountUsdCents Int
+  amountUsdc     String?
+  algoTxnId      String?
+  blockRound     Int?
+  confirmedAt    DateTime?
+  gasSponsored   Boolean   @default(true)
+  gasFeeAlgo     String?
+  network        String    @default("testnet")
+  timeline       Json      @default("[]")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+model Webhook {
+  id          String            @id @default(cuid())
+  workspaceId String
+  workspace   Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  url         String
+  events      Json              @default("[]")
+  secret      String
+  active      Boolean           @default(true)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  deliveries  WebhookDelivery[]
+}
+
+model WebhookDelivery {
+  id          String    @id @default(cuid())
+  webhookId   String
+  webhook     Webhook   @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  paymentId   String?
+  event       String
+  httpStatus  Int?
+  retries     Int       @default(0)
+  success     Boolean   @default(false)
+  payload     Json      @default("{}")
+  deliveredAt DateTime?
+  createdAt   DateTime  @default(now())
+}
+
+model AuditLog {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  action      String
+  metadata    Json?
+  createdAt   DateTime  @default(now())
+}
+
+model CheckoutSession {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  merchantId     String?
+  amount         String
+  currency       String    @default("USDC")
+  description    String?
+  status         String    @default("pending")
+  expiresAt      DateTime
+  paymentTxHash  String?
+  payerAddress   String?
+  webhookUrl     String?
+  webhookSecret  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+model WrappedApiProvider {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  slug        String
+  name        String
+  description String?
+  endpoints   Int       @default(0)
+  enabled     Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  @@unique([workspaceId, slug])
+}
+
+model CustomEndpoint {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  slug        String
+  name        String
+  description String?
+  endpointUrl String
+  httpMethod  String    @default("POST")
+  enabled     Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  @@unique([workspaceId, slug])
+}
+
+model SdkEvent {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  eventType        String
+  walletId         String?
+  recipient        String?
+  amount           String?
+  purpose          String?
+  guardsPassed     Json      @default("[]")
+  guardBlockReason String?
+  txHash           String?
+  sdkVersion       String?
+  sdkLanguage      String?
+  idempotencyKey   String?
+  timestamp        DateTime  @default(now())
+  createdAt        DateTime  @default(now())
+}
